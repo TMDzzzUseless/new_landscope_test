@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>知識防衛戰：大規模崩塌</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050510;
+            color: #0ff;
+            font-family: 'Orbitron', 'Microsoft JhengHei', sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: radial-gradient(circle at center, #112 0%, #000 100%);
+        }
+
+        canvas {
+            display: block;
+            box-shadow: 0 0 20px #0ff5;
+            cursor: crosshair;
+            max-width: 100%;
+            max-height: 100%;
+        }
+
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        .hud {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .health-bar-container {
+            width: 300px;
+            background: rgba(0, 255, 255, 0.1);
+            border: 2px solid #0ff;
+            border-radius: 5px;
+            padding: 2px;
+            position: relative;
+        }
+
+        .health-bar {
+            height: 20px;
+            background: linear-gradient(90deg, #0f0, #ff0, #f00);
+            width: 100%;
+            transition: width 0.3s ease;
+            box-shadow: 0 0 10px #0f0;
+        }
+        
+        .health-text {
+            position: absolute;
+            top: -25px;
+            left: 0;
+            font-size: 1.2rem;
+            text-shadow: 0 0 5px #0ff;
+        }
+
+        .stats {
+            text-align: right;
+            font-size: 1.5rem;
+            text-shadow: 0 0 5px #0ff;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            pointer-events: auto;
+            backdrop-filter: blur(5px);
+            z-index: 10;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        h1 {
+            font-size: 4rem;
+            text-shadow: 0 0 20px #0ff, 0 0 40px #0ff;
+            margin-bottom: 1rem;
+            text-transform: uppercase;
+            text-align: center;
+        }
+
+        h2 {
+            font-size: 2.5rem;
+            margin-bottom: 2rem;
+            text-shadow: 0 0 10px #f00;
+        }
+
+        p.desc {
+            font-size: 1.2rem;
+            max-width: 600px;
+            text-align: center;
+            line-height: 1.6;
+            margin-bottom: 2rem;
+            color: #aaa;
+        }
+
+        button {
+            padding: 15px 40px;
+            font-size: 1.5rem;
+            font-family: 'Orbitron', 'Microsoft JhengHei', sans-serif;
+            color: #0ff;
+            background: rgba(0, 255, 255, 0.1);
+            border: 2px solid #0ff;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.3) inset;
+        }
+
+        button:hover {
+            background: rgba(0, 255, 255, 0.3);
+            box-shadow: 0 0 25px rgba(0, 255, 255, 0.6) inset, 0 0 15px #0ff;
+            transform: scale(1.05);
+        }
+
+        .scanline {
+            width: 100%;
+            height: 100px;
+            background: linear-gradient(0deg, rgba(0,0,0,0) 0%, rgba(0,255,255,0.2) 50%, rgba(0,0,0,0) 100%);
+            opacity: 0.1;
+            position: absolute;
+            bottom: 100%;
+            animation: scanline 8s linear infinite;
+            pointer-events: none;
+        }
+
+        @keyframes scanline {
+            0% { bottom: 100%; }
+            100% { bottom: -100px; }
+        }
+
+        .crosshair {
+            position: fixed;
+            width: 40px;
+            height: 40px;
+            pointer-events: none;
+            z-index: 9999;
+            transform: translate(-50%, -50%);
+            display: none;
+        }
+        .crosshair::before, .crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 0, 0, 0.8);
+            box-shadow: 0 0 5px red;
+        }
+        .crosshair::before { top: 19px; left: 0; width: 40px; height: 2px; }
+        .crosshair::after { top: 0; left: 19px; width: 2px; height: 40px; }
+        .crosshair .dot {
+            position: absolute; top: 18px; left: 18px; width: 4px; height: 4px; background: white; border-radius: 50%;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div class="scanline"></div>
+        
+        <!-- 自訂準星 -->
+        <div id="custom-crosshair" class="crosshair">
+            <div class="dot"></div>
+        </div>
+
+        <!-- 遊戲中 UI -->
+        <div id="ui-layer" class="ui-layer hidden">
+            <div class="hud">
+                <div class="health-bar-container">
+                    <div class="health-text">SYSTEM INTEGRITY: <span id="health-value">100</span>%</div>
+                    <div id="health-bar" class="health-bar"></div>
+                </div>
+                <div class="stats">
+                    <div>WAVE: <span id="wave-display">1</span> / 1</div>
+                    <div>TARGETS: <span id="targets-display">0</span> / 5</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 開始畫面 -->
+        <div id="start-screen" class="overlay">
+            <h1>知識防衛戰</h1>
+            <p class="desc">
+                模擬測驗系統已啟動。<br>
+                系統將測試您對水土保持「大規模崩塌特徵」的了解。<br>
+                請閱讀目標頭部的題目，並射擊正確的選項核心。<br>
+                總共 5 個目標。請保護系統完整性！
+            </p>
+            <button id="start-btn">開始測驗</button>
+        </div>
+
+        <!-- 結束畫面 -->
+        <div id="end-screen" class="overlay hidden">
+            <h1 id="end-title">MISSION COMPLETED</h1>
+            <h2 id="end-subtitle" style="color: #0f0; text-shadow: 0 0 10px #0f0;">測驗通過</h2>
+            <p id="end-stats" class="desc" style="color: #fff;">
+                消滅目標: 5 / 5 <br>
+                剩餘完整性: 100%
+            </p>
+            <button id="restart-btn">REBOOT SYSTEM</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const customCrosshair = document.getElementById('custom-crosshair');
+        
+        // UI 元素
+        const uiLayer = document.getElementById('ui-layer');
+        const startScreen = document.getElementById('start-screen');
+        const endScreen = document.getElementById('end-screen');
+        const healthBar = document.getElementById('health-bar');
+        const healthValue = document.getElementById('health-value');
+        const targetsDisplay = document.getElementById('targets-display');
+        const endTitle = document.getElementById('end-title');
+        const endSubtitle = document.getElementById('end-subtitle');
+        const endStats = document.getElementById('end-stats');
+
+        // 題目資料庫 (來源: 農業部農村發展及水土保持署)
+        const questionsData = [
+            {
+                question: "大規模崩塌定義中，崩塌面積須超過？",
+                answer: "10公頃",
+                options: ["10公頃", "5公頃", "1公頃"]
+            },
+            {
+                question: "未造成傷亡損失的崩塌，定義上稱為什麼？",
+                answer: "自然現象",
+                options: ["自然現象", "人為災害", "複合災害"]
+            },
+            {
+                question: "下列何者是發生大規模崩塌的地形徵兆？",
+                answer: "多重山稜線",
+                options: ["多重山稜線", "單一山稜線", "平整的坡面"]
+            },
+            {
+                question: "大規模崩塌發生前，可能聽見什麼聲音？",
+                answer: "地鳴聲",
+                options: ["地鳴聲", "海浪拍打聲", "蟲鳴鳥叫"]
+            },
+            {
+                question: "下列哪一項屬於引發大規模崩塌的人為因素？",
+                answer: "坡趾的挖掘",
+                options: ["坡趾的挖掘", "急速融雪", "地震活動"]
+            }
+        ];
+
+        // 遊戲狀態設定
+        const GAME_STATE = { START: 0, PLAYING: 1, GAMEOVER: 2 };
+        let currentState = GAME_STATE.START;
+        let animationId;
+        let lastTime = 0;
+
+        // 玩家狀態
+        const player = { maxHealth: 100, health: 100, damageTaken: 20 };
+
+        // 遊戲進度
+        const TOTAL_QUESTIONS = questionsData.length;
+        let questionsAnswered = 0;
+        let enemies = [];
+        let particles = [];
+        let lasers = [];
+
+        const mouse = { x: 0, y: 0 };
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        window.addEventListener('mousemove', (e) => {
+            mouse.x = e.clientX;
+            mouse.y = e.clientY;
+            
+            if (currentState === GAME_STATE.PLAYING) {
+                customCrosshair.style.left = mouse.x + 'px';
+                customCrosshair.style.top = mouse.y + 'px';
+            }
+        });
+
+        // 背景網格參數
+        const grid = { size: 50, offset: 0, speed: 20 };
+
+        class OptionBox {
+            constructor(x, y, value, isCorrect) {
+                this.x = x;
+                this.y = y;
+                this.width = 160; // 配合文字加寬
+                this.height = 50; 
+                this.value = value;
+                this.isCorrect = isCorrect;
+                this.isHovered = false;
+            }
+
+            draw(ctx) {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+
+                // 外框
+                ctx.beginPath();
+                ctx.rect(-this.width/2, -this.height/2, this.width, this.height);
+                
+                if (this.isHovered) {
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.4)';
+                    ctx.strokeStyle = '#f00';
+                    ctx.lineWidth = 3;
+                    ctx.shadowColor = '#f00';
+                    ctx.shadowBlur = 15;
+                } else {
+                    ctx.fillStyle = 'rgba(0, 255, 255, 0.1)';
+                    ctx.strokeStyle = '#0ff';
+                    ctx.lineWidth = 2;
+                    ctx.shadowColor = '#0ff';
+                    ctx.shadowBlur = 5;
+                }
+                
+                ctx.fill();
+                ctx.stroke();
+
+                // 繪製選項文字
+                ctx.fillStyle = this.isHovered ? '#fff' : '#0ff';
+                ctx.font = 'bold 20px Orbitron, "Microsoft JhengHei", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowBlur = 0;
+                ctx.fillText(this.value, 0, 2);
+
+                ctx.restore();
+            }
+
+            checkHit(mx, my) {
+                return mx >= this.x - this.width/2 && mx <= this.x + this.width/2 &&
+                       my >= this.y - this.height/2 && my <= this.y + this.height/2;
+            }
+        }
+
+        class Enemy {
+            constructor(index) {
+                this.z = 1000; 
+                this.targetZ = 100;
+                
+                this.x = canvas.width / 2;
+                this.y = canvas.height / 2 - 50; 
+                
+                this.problem = questionsData[index];
+                this.options = [];
+                this.createOptions();
+                
+                this.alpha = 0;
+                this.state = 'spawning';
+                this.timer = 15; // 15秒作答時間
+                this.color = `hsl(${Math.random() * 360}, 80%, 50%)`;
+            }
+
+            createOptions() {
+                // 打亂正確與錯誤選項的位置
+                let shuffledOptions = [...this.problem.options].sort(() => Math.random() - 0.5);
+                
+                this.options = shuffledOptions.map(val => {
+                    const isCorrect = val === this.problem.answer;
+                    return new OptionBox(0, 0, val, isCorrect);
+                });
+            }
+
+            update(dt) {
+                if (this.state === 'spawning') {
+                    this.z -= dt * 800;
+                    this.alpha = Math.min(1, this.alpha + dt * 2);
+                    if (this.z <= this.targetZ) {
+                        this.z = this.targetZ;
+                        this.state = 'active';
+                    }
+                } else if (this.state === 'active') {
+                    this.timer -= dt;
+                    if (this.timer <= 0) {
+                        this.attack();
+                    }
+                    this.y += Math.sin(Date.now() / 500) * 0.5;
+                }
+
+                const scale = 1000 / (1000 + this.z);
+                const displayX = this.x;
+                const displayY = this.y;
+
+                const angles = [-Math.PI/6, -Math.PI*5/6, Math.PI/2]; 
+                const radius = 150 * scale; // 稍微拉開距離避免重疊
+
+                this.options.forEach((opt, i) => {
+                    opt.x = displayX + Math.cos(angles[i]) * radius;
+                    opt.y = displayY + Math.sin(angles[i]) * radius + 50 * scale; 
+                    
+                    opt.width = 160 * scale;
+                    opt.height = 50 * scale;
+                    
+                    opt.isHovered = opt.checkHit(mouse.x, mouse.y) && this.state === 'active';
+                });
+            }
+
+            draw(ctx) {
+                if (this.alpha <= 0) return;
+
+                const scale = 1000 / (1000 + this.z);
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.translate(this.x, this.y);
+                ctx.scale(scale, scale);
+
+                // 機器人身體
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+                ctx.strokeStyle = this.color;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(-40, -20);
+                ctx.lineTo(40, -20);
+                ctx.lineTo(60, 60);
+                ctx.lineTo(30, 150);
+                ctx.lineTo(-30, 150);
+                ctx.lineTo(-60, 60);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // 頭部/題目顯示器 (加寬以顯示中文)
+                ctx.beginPath();
+                ctx.rect(-180, -100, 360, 60);
+                ctx.fillStyle = 'rgba(20, 0, 0, 0.9)';
+                ctx.fill();
+                ctx.strokeStyle = '#f00';
+                ctx.stroke();
+
+                // 題目文字
+                ctx.fillStyle = '#f00';
+                ctx.font = 'bold 22px Orbitron, "Microsoft JhengHei", sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowColor = '#f00';
+                ctx.shadowBlur = 10;
+                ctx.fillText(this.problem.question, 0, -70);
+                ctx.shadowBlur = 0; 
+
+                // 關節裝飾
+                ctx.fillStyle = this.color;
+                ctx.beginPath(); ctx.arc(-40, -20, 10, 0, Math.PI*2); ctx.fill();
+                ctx.beginPath(); ctx.arc(40, -20, 10, 0, Math.PI*2); ctx.fill();
+                
+                // 計時器光環
+                if (this.state === 'active') {
+                    ctx.beginPath();
+                    ctx.arc(0, 30, 40, -Math.PI/2, -Math.PI/2 + (this.timer/15) * Math.PI*2, false);
+                    ctx.strokeStyle = this.timer > 5 ? '#0f0' : '#f00';
+                    ctx.lineWidth = 5;
+                    ctx.stroke();
+                }
+
+                ctx.restore();
+
+                // 繪製選項
+                this.options.forEach(opt => opt.draw(ctx));
+            }
+
+            attack() {
+                this.state = 'attacking';
+                playerTakeDamage(player.damageTaken);
+                questionsAnswered++; // 超時略過算作答過一題，但扣血
+                spawnNextEnemy();
+            }
+
+            die() {
+                this.state = 'dying';
+                createExplosion(this.x, this.y, this.color);
+                spawnNextEnemy();
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 5 + 2;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+                this.life = 1.0;
+                this.decay = Math.random() * 0.02 + 0.02;
+                this.size = Math.random() * 4 + 2;
+            }
+            update(dt) {
+                this.x += this.vx * dt * 60;
+                this.y += this.vy * dt * 60;
+                this.life -= this.decay * dt * 60;
+            }
+            draw(ctx) {
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        function createExplosion(x, y, color) {
+            for(let i=0; i<30; i++) {
+                particles.push(new Particle(x, y, color));
+                particles.push(new Particle(x, y, '#fff')); 
+            }
+        }
+
+        class Laser {
+            constructor(startX, startY, targetX, targetY, isCorrect) {
+                this.x = startX;
+                this.y = startY;
+                this.targetX = targetX;
+                this.targetY = targetY;
+                this.isCorrect = isCorrect;
+                this.life = 1.0;
+            }
+            update(dt) {
+                this.life -= dt * 5; 
+            }
+            draw(ctx) {
+                if (this.life <= 0) return;
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                ctx.lineTo(this.targetX, this.targetY);
+                ctx.strokeStyle = this.isCorrect ? '#0f0' : '#f00';
+                ctx.lineWidth = 4 + this.life * 4;
+                ctx.shadowColor = this.isCorrect ? '#0f0' : '#f00';
+                ctx.shadowBlur = 10;
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        function spawnNextEnemy() {
+            enemies = []; 
+            
+            if (player.health <= 0) {
+                endGame(false);
+                return;
+            }
+
+            if (questionsAnswered >= TOTAL_QUESTIONS) {
+                endGame(true);
+                return;
+            }
+
+            enemies.push(new Enemy(questionsAnswered));
+            updateHUD();
+        }
+
+        function playerTakeDamage(amount) {
+            player.health -= amount;
+            if (player.health < 0) player.health = 0;
+            updateHUD();
+            
+            canvas.style.backgroundColor = 'rgba(255, 0, 0, 0.2)';
+            setTimeout(() => { canvas.style.backgroundColor = 'transparent'; }, 100);
+
+            if (player.health <= 0) {
+                endGame(false);
+            }
+        }
+
+        function updateHUD() {
+            const healthPercent = (player.health / player.maxHealth) * 100;
+            healthBar.style.width = `${healthPercent}%`;
+            healthValue.innerText = Math.ceil(healthPercent);
+            
+            if (healthPercent > 50) healthBar.style.background = '#0f0';
+            else if (healthPercent > 20) healthBar.style.background = '#ff0';
+            else healthBar.style.background = '#f00';
+
+            targetsDisplay.innerText = questionsAnswered;
+        }
+
+        function initGame() {
+            player.health = player.maxHealth;
+            questionsAnswered = 0;
+            enemies = [];
+            particles = [];
+            lasers = [];
+            
+            updateHUD();
+            spawnNextEnemy();
+            
+            startScreen.classList.add('hidden');
+            endScreen.classList.add('hidden');
+            uiLayer.classList.remove('hidden');
+            customCrosshair.style.display = 'block';
+            
+            currentState = GAME_STATE.PLAYING;
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function endGame(isWin) {
+            currentState = GAME_STATE.GAMEOVER;
+            uiLayer.classList.add('hidden');
+            customCrosshair.style.display = 'none';
+            endScreen.classList.remove('hidden');
+
+            endTitle.innerText = isWin ? 'MISSION COMPLETED' : 'SYSTEM BREACHED';
+            endTitle.style.color = isWin ? '#0ff' : '#f00';
+            
+            endSubtitle.innerText = isWin ? '測驗通過' : '防禦失敗';
+            endSubtitle.style.color = isWin ? '#0f0' : '#f00';
+            endSubtitle.style.textShadow = isWin ? '0 0 10px #0f0' : '0 0 10px #f00';
+
+            endStats.innerHTML = `
+                完成題目: ${questionsAnswered} / ${TOTAL_QUESTIONS} <br>
+                系統完整性: ${Math.ceil((player.health / player.maxHealth) * 100)}%
+            `;
+        }
+
+        function drawBackground(dt) {
+            ctx.fillStyle = '#050510'; 
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.save();
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.1)';
+            ctx.lineWidth = 1;
+            
+            grid.offset = (grid.offset + grid.speed * dt * 60) % grid.size;
+            const horizonY = canvas.height * 0.4;
+            
+            for (let y = canvas.height; y > horizonY; y -= grid.size) {
+                const scale = (y - horizonY) / (canvas.height - horizonY);
+                const actualY = horizonY + Math.pow(scale, 1.5) * (canvas.height - horizonY);
+                let dy = actualY + (grid.offset * scale);
+                if(dy > canvas.height) dy -= (canvas.height - horizonY);
+
+                ctx.beginPath();
+                ctx.moveTo(0, dy);
+                ctx.lineTo(canvas.width, dy);
+                ctx.stroke();
+            }
+
+            const vanishPointX = canvas.width / 2;
+            for (let x = -canvas.width; x < canvas.width * 2; x += grid.size * 2) {
+                ctx.beginPath();
+                ctx.moveTo(vanishPointX, horizonY);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function gameLoop(timestamp) {
+            if (currentState !== GAME_STATE.PLAYING) return;
+
+            const dt = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawBackground(dt);
+
+            enemies.forEach(enemy => {
+                enemy.update(dt);
+                enemy.draw(ctx);
+            });
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.update(dt);
+                p.draw(ctx);
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            for (let i = lasers.length - 1; i >= 0; i--) {
+                const l = lasers[i];
+                l.update(dt);
+                l.draw(ctx);
+                if (l.life <= 0) lasers.splice(i, 1);
+            }
+
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (currentState !== GAME_STATE.PLAYING) return;
+
+            const startX = canvas.width / 2;
+            const startY = canvas.height;
+            const targetX = e.clientX;
+            const targetY = e.clientY;
+
+            let hitSomething = false;
+
+            if (enemies.length > 0) {
+                const enemy = enemies[0];
+                if (enemy.state === 'active') {
+                    for (let opt of enemy.options) {
+                        if (opt.checkHit(targetX, targetY)) {
+                            hitSomething = true;
+                            lasers.push(new Laser(startX, startY, opt.x, opt.y, opt.isCorrect));
+                            
+                            questionsAnswered++; // 不論對錯都前進下一題
+                            
+                            if (opt.isCorrect) {
+                                updateHUD();
+                                enemy.die(); 
+                            } else {
+                                playerTakeDamage(player.damageTaken);
+                                createExplosion(opt.x, opt.y, '#f00');
+                                spawnNextEnemy(); 
+                            }
+                            break; 
+                        }
+                    }
+                }
+            }
+
+            if (!hitSomething) {
+                lasers.push(new Laser(startX, startY, targetX, targetY, true)); 
+            }
+        });
+
+        document.getElementById('start-btn').addEventListener('click', initGame);
+        document.getElementById('restart-btn').addEventListener('click', initGame);
+
+    </script>
+</body>
+</html>
